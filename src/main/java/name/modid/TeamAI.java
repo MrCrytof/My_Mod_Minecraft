@@ -58,8 +58,11 @@ public class TeamAI {
             if (target == null) return false;
             double distance = zombie.distanceTo(target);
             return distance > 6 && distance < 20 && zombie.hasLineOfSight(target)
-                    && zombie.level().getEntities(EntityTypeTest.forClass(Zombie.class),
-                    z -> z != zombie && z.distanceTo(zombie) < 12).size() > 0;
+                    && !zombie.level().getEntitiesOfClass(
+                    Zombie.class,
+                    zombie.getBoundingBox().inflate(12),
+                    z -> z != zombie && z.distanceTo(zombie) < 12
+            ).isEmpty();
         }
 
         @Override
