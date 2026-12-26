@@ -11,6 +11,8 @@ public class My_Mod_26_4_1_N1 implements ModInitializer {
 		SkeletonAI.register();
 		HearingAI.register();
 		TeamAI.register();
+		PressureAI.register();
+		ProgressionAI.register();
 	}
 
 	public static Identifier id(String path) {

@@ -28,7 +28,7 @@ public class SkeletonAI {
 
             Vec3 d = future.subtract(arrow.position());
             // 0.025 * t^2 компенсує падіння стріли
-            arrow.shoot(d.x, d.y + 0.025 * time * time, d.z, (float) speed, 2.0f);
+            arrow.shoot(d.x, d.y + 0.025 * time * time, d.z, (float) speed, skeleton.hasCustomName() ? 0.0f : 2.0f);
         });
 
         // відступ

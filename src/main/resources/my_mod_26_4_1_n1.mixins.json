@@ -6,7 +6,9 @@
 		"ExampleMixin",
 		"CreeperMixin",
 		"SpiderMixin",
-		"ZombieMixin"
+		"ZombieMixin",
+		"SeeThroughGlassMixin",
+		"ArrowGlassMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1
