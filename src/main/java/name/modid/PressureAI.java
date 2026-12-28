@@ -22,6 +22,10 @@ public class PressureAI {
     private static boolean wasDark;
     private static int nights;
 
+    public static boolean isBloodNight() {
+        return wasDark && nights % EVERY == 0;
+    }
+
     public static void register() {
         ServerTickEvents.END_LEVEL_TICK.register(level -> {
             if (level.getGameTime() % 20 != 0 || level.getDifficulty() == Difficulty.PEACEFUL) return;

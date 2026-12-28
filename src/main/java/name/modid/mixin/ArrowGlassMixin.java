@@ -21,6 +21,14 @@ public abstract class ArrowGlassMixin {
         if (!(arrow.level() instanceof ServerLevel level)
                 || !(arrow.getOwner() instanceof AbstractSkeleton)) return;
 
+        if (arrow.getVehicle() == null
+                && ((AbstractSkeleton) arrow.getOwner()).getVehicle()
+                instanceof net.minecraft.world.entity.monster.Phantom
+                && name.modid.AirRaidAI.isWeak(level, hit.getBlockPos())) {
+            level.destroyBlock(hit.getBlockPos(), true);
+            return;
+        }
+
         BlockState state = level.getBlockState(hit.getBlockPos());
         if (state.is(net.minecraft.world.level.block.Blocks.TINTED_GLASS)) return;
         if (state.is(ConventionalBlockTags.GLASS_BLOCKS)

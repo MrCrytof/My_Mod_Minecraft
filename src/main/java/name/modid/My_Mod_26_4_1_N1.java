@@ -13,6 +13,7 @@ public class My_Mod_26_4_1_N1 implements ModInitializer {
 		TeamAI.register();
 		PressureAI.register();
 		ProgressionAI.register();
+		AirRaidAI.register();
 	}
 
 	public static Identifier id(String path) {
