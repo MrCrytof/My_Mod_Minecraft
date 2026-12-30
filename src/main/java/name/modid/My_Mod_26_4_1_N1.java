@@ -14,6 +14,13 @@ public class My_Mod_26_4_1_N1 implements ModInitializer {
 		PressureAI.register();
 		ProgressionAI.register();
 		AirRaidAI.register();
+		RewardAI.register();
+		EliteLook.register();
+		BossAI.register();
+		RelicAI.register();
+		Relics.register();
+		RelicSlot.register();
+
 	}
 
 	public static Identifier id(String path) {

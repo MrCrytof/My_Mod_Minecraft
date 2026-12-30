@@ -8,7 +8,10 @@
 		"SpiderMixin",
 		"ZombieMixin",
 		"SeeThroughGlassMixin",
-		"ArrowGlassMixin"
+		"ArrowGlassMixin",
+		"WitchMixin",
+		"ClawMixin",
+		"InventoryMenuMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

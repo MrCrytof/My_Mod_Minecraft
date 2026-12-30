@@ -1,9 +1,8 @@
 package name.modid;
 
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -13,61 +12,140 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Phantom;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.BarrelBlock;
+import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.level.levelgen.Heightmap;
 
 public class AirRaidAI {
     private static final String RAIDER = "Нальотчик";
-    private static final Map<UUID, Integer> SECONDS_UP = new HashMap<>();
-    private static final Set<UUID> RAIDED = new HashSet<>();
+    private static final int BASE_SECONDS = 300;
+    private static final Map<UUID, Integer> UP = new HashMap<>();
+    private static final Map<UUID, Integer> WAIT = new HashMap<>();
 
     public static void register() {
         ServerTickEvents.END_LEVEL_TICK.register(level -> {
             if (level.dimension() != Level.OVERWORLD || level.getGameTime() % 20 != 0) return;
-            if (!level.isDarkOutside()) RAIDED.clear();
+            if (level.getDifficulty() == Difficulty.PEACEFUL) {
+                WAIT.clear();
+                return;
+            }
+            long time = level.getOverworldClockTime() % 24000;
+            boolean night = time >= 13000 && time < 23000;
+            if (!night) WAIT.clear();
+
+            List<? extends Phantom> raiders = level.getEntities(EntityTypeTest.forClass(Phantom.class),
+                    p -> p.hasCustomName() && p.getCustomName().getString().equals(RAIDER));
 
             for (ServerPlayer player : level.players()) {
+                if (player.isCreative() || player.isSpectator()) continue;
                 UUID id = player.getUUID();
-                if (player.isCreative() || player.isSpectator() || !inSky(level, player)) {
-                    // коротке падіння чи стрибок не скидає все одразу
-                    SECONDS_UP.merge(id, -2, (a, b) -> Math.max(a + b, 0));
+                boolean base = isBase(level, player);
+                int seconds = Math.max(0, Math.min(BASE_SECONDS,
+                        UP.getOrDefault(id, 0) + (base ? 1 : -2)));
+                UP.put(id, seconds);
+                if (!night) continue;
+
+                Integer wait = WAIT.get(id);
+                if (wait == null) {
+                    if (base && seconds >= BASE_SECONDS) {
+                        raid(level, player, raiders.size());
+                        WAIT.put(id, 60);
+                    }
                     continue;
                 }
-                int up = SECONDS_UP.merge(id, 1, (a, b) -> Math.min(a + b, 60));
-                if (up >= 60 && level.isDarkOutside()
-                        && level.getDifficulty() != Difficulty.PEACEFUL && RAIDED.add(id)) {
-                    raid(level, player);
+                for (Phantom phantom : raiders) {
+                    if (phantom.getTarget() == null) phantom.setTarget(player);
                 }
-            }
-
-            // таран слабких блоків
-            if (level.getGameTime() % 40 != 0) return;
-            for (Phantom phantom : level.getEntities(EntityTypeTest.forClass(Phantom.class),
-                    p -> p.hasCustomName() && p.getCustomName().getString().equals(RAIDER))) {
-                for (BlockPos pos : BlockPos.betweenClosed(
-                        phantom.blockPosition().offset(-1, -1, -1),
-                        phantom.blockPosition().offset(1, 1, 1))) {
-                    if (isWeak(level, pos)) {
-                        level.destroyBlock(pos.immutable(), true, phantom);
-                        break;
+                if (PressureAI.isBloodNight()) {
+                    if (wait > 0) {
+                        WAIT.put(id, wait - 1);
+                    } else {
+                        raid(level, player, raiders.size());
+                        WAIT.put(id, 60);
                     }
                 }
             }
+
+            for (Phantom phantom : raiders) {
+                ram(level, phantom);
+                drop(phantom);
+            }
         });
+    }
+
+    private static void raid(ServerLevel level, ServerPlayer player, int alive) {
+        boolean blood = PressureAI.isBloodNight();
+        player.sendSystemMessage(Component.literal(blood
+                ? "§cДесант! Забирайся з бази!" : "§5З неба чути крила..."));
+
+        String[] riders = {"creeper", "skeleton", "zombie", "zombie"};
+        for (int i = 0; i < 4 && alive + i < 10; i++) {
+            int x = player.getBlockX() + level.getRandom().nextInt(21) - 10;
+            int z = player.getBlockZ() + level.getRandom().nextInt(21) - 10;
+            String passenger = "";
+            if (blood) {
+                passenger = ",Passengers:[{id:\"minecraft:" + riders[i] + "\""
+                        + (i == 1 ? ",equipment:{mainhand:{id:\"minecraft:bow\",count:1}}" : "")
+                        + "}]";
+            }
+            run(level, "summon minecraft:phantom " + x + " " + (player.getBlockY() + 15) + " " + z
+                    + " {CustomName:\"" + RAIDER + "\"" + passenger + "}");
+        }
+
+        long day = level.getOverworldClockTime() / 24000 + 1;
+        double tntChance = 0.25 * Math.min(day, 50) / 50.0;
+        if (blood && level.getRandom().nextDouble() < tntChance) {
+            run(level, "summon minecraft:tnt " + player.getX() + " " + (player.getY() + 8)
+                    + " " + player.getZ() + " {fuse:70}");
+            player.sendSystemMessage(Component.literal("§cЗверху летить TNT!"));
+        }
+    }
+
+    // скидає десант над гравцем або через 15 секунд
+    private static void drop(Phantom phantom) {
+        if (!(phantom.getTarget() instanceof ServerPlayer player) || phantom.getPassengers().isEmpty()) return;
+        boolean above = Math.hypot(phantom.getX() - player.getX(), phantom.getZ() - player.getZ()) < 6
+                && phantom.getY() > player.getY() + 2;
+        if (!above && phantom.tickCount < 300) return;
+
+        for (Entity rider : List.copyOf(phantom.getPassengers())) {
+            rider.stopRiding();
+            if (!above) rider.teleportTo(player.getX(), player.getY() + 6, player.getZ());
+            if (rider instanceof Mob mob) {
+                mob.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, 200, 0));
+                mob.setTarget(player);
+            }
+        }
+    }
+
+    private static void ram(ServerLevel level, Phantom phantom) {
+        BlockPos at = phantom.blockPosition();
+        for (BlockPos pos : BlockPos.betweenClosed(at.offset(-1, -1, -1), at.offset(1, 1, 1))) {
+            if (isWeak(level, pos)) {
+                level.destroyBlock(pos.immutable(), true, phantom);
+                return;
+            }
+        }
     }
 
     public static boolean isWeak(ServerLevel level, BlockPos pos) {
         BlockState state = level.getBlockState(pos);
         float hardness = state.getDestroySpeed(level, pos);
-        // скрині та печі не чіпаємо
         return !state.isAir() && hardness >= 0 && hardness <= 3
                 && level.getBlockEntity(pos) == null;
     }
 
-    private static boolean inSky(ServerLevel level, ServerPlayer player) {
+    private static boolean isBase(ServerLevel level, ServerPlayer player) {
         int[] heights = new int[8];
         for (int i = 0; i < 8; i++) {
             double angle = i * Math.PI / 4;
@@ -76,41 +154,22 @@ public class AirRaidAI {
                     (int) (player.getZ() + Math.sin(angle) * 32));
         }
         java.util.Arrays.sort(heights);
-        // середня висота місцевості навколо
-        if (player.getY() - heights[3] < 20) return false;
+        if (player.getY() - heights[3] < 30) return false;
 
-        // чи є порожнеча під ногами або поруч
-        int[][] offsets = {{0, 0}, {3, 0}, {-3, 0}, {0, 3}, {0, -3}};
-        for (int[] o : offsets) {
-            int air = 0;
-            for (int down = 1; down <= 30; down++) {
-                BlockPos pos = player.blockPosition().offset(o[0], -down, o[1]);
-                air = level.getBlockState(pos).isAir() ? air + 1 : 0;
-                if (air >= 8) return true;
-            }
+        boolean bed = false;
+        boolean chest = false;
+        BlockPos at = player.blockPosition();
+        for (BlockPos pos : BlockPos.betweenClosed(at.offset(-8, -4, -8), at.offset(8, 4, 8))) {
+            Block block = level.getBlockState(pos).getBlock();
+            if (block instanceof BedBlock) bed = true;
+            if (block instanceof ChestBlock || block instanceof BarrelBlock) chest = true;
         }
-        return false;
+        return bed && chest;
     }
 
-    private static void raid(ServerLevel level, ServerPlayer player) {
-        player.sendSystemMessage(Component.literal("§5З неба чути крила..."));
-        for (int i = 0; i < 4; i++) {
-            summon(level, player, "");
-        }
-        if (PressureAI.isBloodNight() && level.getRandom().nextFloat() < 0.25f) {
-            summon(level, player, ",Passengers:[{id:\"minecraft:skeleton\","
-                    + "equipment:{mainhand:{id:\"minecraft:bow\",count:1}}}]");
-        }
-    }
-
-    private static void summon(ServerLevel level, ServerPlayer player, String extra) {
-        int x = player.getBlockX() + level.getRandom().nextInt(21) - 10;
-        int z = player.getBlockZ() + level.getRandom().nextInt(21) - 10;
-        int y = player.getBlockY() + 15;
+    private static void run(ServerLevel level, String command) {
         var server = level.getServer();
         server.getCommands().performPrefixedCommand(
-                server.createCommandSourceStack().withSuppressedOutput(),
-                "summon minecraft:phantom " + x + " " + y + " " + z
-                        + " {CustomName:\"" + RAIDER + "\"" + extra + "}");
+                server.createCommandSourceStack().withSuppressedOutput(), command);
     }
 }

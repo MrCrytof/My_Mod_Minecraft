@@ -98,6 +98,7 @@ public class HearingAI {
     }
 
     private static void makeNoise(ServerLevel level, Player player, BlockPos pos, int radius) {
+        if (RelicAI.has(player, "mask")) return;
         if (player.isShiftKeyDown() || player.isCreative() || player.isSpectator()) return;
         if (player.getHealth() < player.getMaxHealth() / 2) radius *= 2;
         call(level, pos.immutable(), pos, radius);
